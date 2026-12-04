@@ -1,0 +1,47 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Автораспаковка zip
+        run: |
+          shopt -s nullglob
+          mkdir -p work
+          zips=(*.zip)
+          if [ ${#zips[@]} -gt 0 ]; then
+            for z in "${zips[@]}"; do unzip -o -q "$z" -d work; done
+            s=$(find work \( -name settings.gradle.kts -o -name settings.gradle \) | head -n1)
+          else
+            s=$(find . -maxdepth 1 \( -name settings.gradle.kts -o -name settings.gradle \) | head -n1)
+          fi
+          if [ -z "$s" ]; then echo "Проект не найден: загрузи zip в корень репозитория"; exit 1; fi
+          echo "PROJECT_DIR=$(dirname "$s")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Принять лицензии Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Сборка APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shop-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
